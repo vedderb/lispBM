@@ -66,16 +66,17 @@ typedef struct {
   uint16_t breaks;  /* chain of break jumps, see patch_chain */
 } loop_t;
 
-/* The names the compiler needs by name. Looked up once per compile. */
+/* The names the compiler needs by name. Looked up once per compile.
+   One string rather than an array of pointers, as a VESC native
+   library runs where it is without having its pointers relocated. */
 enum { N_LOOPWHILE, N_LOOPRANGE, N_LOOPFOR, N_BREAK, N_RES, N_LOOP,
        N_BUFGET_U8, N_BUFGET_I8, N_BUFGET_U16, N_BUFGET_I16, N_BUFSET_U8,
        N_BUFSET_I8, N_BUFSET_U16, N_BUFSET_I16, N_BUFGET_F32, N_BUFSET_F32, N_NUM };
 
-static const char *names[N_NUM] = {
-  "loopwhile", "looprange", "loopfor", "break", "a01", "a02",   /* the expansion's res and loop */
-  "bufget-u8", "bufget-i8", "bufget-u16", "bufget-i16", "bufset-u8",
-  "bufset-i8", "bufset-u16", "bufset-i16", "bufget-f32", "bufset-f32"
-};
+static const char names[] =
+  "loopwhile\0looprange\0loopfor\0break\0a01\0a02\0"   /* the expansion's res and loop */
+  "bufget-u8\0bufget-i8\0bufget-u16\0bufget-i16\0bufset-u8\0"
+  "bufset-i8\0bufset-u16\0bufset-i16\0bufget-f32\0bufset-f32";
 
 typedef struct {
   uint8_t     code[LBM_BC_HDR_SIZE + LITE_MAX_CODE];
@@ -734,26 +735,27 @@ static void comp(lite_t *c, lbm_value e, bool tail) {
 /* ------------------------------------------------------------------ */
 /* Extensions                                                         */
 
-static const char *why_not_closure  = "not a closure";
-static const char *why_captures_env = "closure captures local variables";
-static const char *why_no_memory    = "out of memory for the compiler (lbm_memory)";
+#define WHY_NOT_CLOSURE  "not a closure"
+#define WHY_CAPTURES_ENV "closure captures local variables"
+#define WHY_NO_MEMORY    "out of memory for the compiler (lbm_memory)"
 
 /* Compiling is an optimization, so running out of memory leaves f as it is,
    rather than having the evaluator raise an error when GC does not help. */
 static void compile_closure(lbm_value f, lbm_value *res, const char **why) {
   *res = f;
-  if (!lbm_is_closure(f)) { *why = why_not_closure; return; }
+  if (!lbm_is_closure(f)) { *why = WHY_NOT_CLOSURE; return; }
   lbm_value cl = lbm_cdr(f);
   lbm_value params = lbm_car(cl);
   lbm_value body = lbm_car(lbm_cdr(cl));
-  if (!lbm_is_symbol_nil(lbm_car(lbm_cdr(lbm_cdr(cl))))) { *why = why_captures_env; return; }
+  if (!lbm_is_symbol_nil(lbm_car(lbm_cdr(lbm_cdr(cl))))) { *why = WHY_CAPTURES_ENV; return; }
 
   lite_t *c = (lite_t*)lbm_malloc(sizeof(lite_t));
-  if (!c) { *why = why_no_memory; return; }
+  if (!c) { *why = WHY_NO_MEMORY; return; }
   memset(c, 0, sizeof(*c));
-  for (unsigned i = 0; i < N_NUM; i ++) {
+  const char *n = names;
+  for (unsigned i = 0; i < N_NUM; i ++, n += strlen(n) + 1) {
     lbm_uint id;
-    if (lbm_get_symbol_by_name((char*)names[i], &id)) c->ids[i] = id;
+    if (lbm_get_symbol_by_name((char*)n, &id)) c->ids[i] = id;
   }
 
   c->pc = LBM_BC_HDR_SIZE;
@@ -788,7 +790,7 @@ static void compile_closure(lbm_value f, lbm_value *res, const char **why) {
       ok = !lbm_is_symbol_merror(l);
       if (ok) *res = l;
     }
-    if (!ok) *why = why_no_memory;
+    if (!ok) *why = WHY_NO_MEMORY;
   }
   lbm_free(c);
 }
